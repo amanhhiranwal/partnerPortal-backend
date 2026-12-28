@@ -1,0 +1,137 @@
+"""Seed local development data taken from the Figma prototype.
+
+Run:  python -m app.db.seed
+Needs SEED_DEMO_PASSWORD in .env to create the demo partner login.
+"""
+
+from datetime import date
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.security import hash_password
+from app.db.session import SessionLocal
+from app.models import BlogPost, NewsItem, Notification, Product, Representative, SpecSheet, User
+
+STORAGE = Path(__file__).resolve().parents[2] / "storage"
+
+REPRESENTATIVES = [
+    dict(code="MSM00516", name="Mr Rakesh", role="Area sales manager", territory="North (Uttar Pradesh, Delhi NCR)", states=["Uttar Pradesh", "Delhi", "Haryana", "Uttarakhand", "Punjab", "Chandigarh"]),
+    dict(code="MSM00231", name="Ms Anita Rao", role="Regional sales manager", territory="South (Karnataka, Tamil Nadu, Kerala)", states=["Karnataka", "Tamil Nadu", "Kerala", "Andhra Pradesh", "Telangana"]),
+    dict(code="MSM00348", name="Mr Sanjay Patil", role="Area sales manager", territory="West (Maharashtra, Gujarat, Goa)", states=["Maharashtra", "Gujarat", "Goa", "Rajasthan", "Madhya Pradesh"]),
+    dict(code="MSM00412", name="Mr Arindam Sen", role="Area sales manager", territory="East (West Bengal, Odisha, Bihar)", states=["West Bengal", "Odisha", "Bihar", "Jharkhand", "Assam"]),
+]
+
+PRODUCTS = [
+    dict(slug="interactive-flat-panel-86-4k", name='Interactive Flat Panel 86" 4K', company="Synergy Global", category="Interactive Flat Panels", tagline="Android 13 · 20-point touch · OPS slot", image="/images/products/interactive-flat-panel.png", is_new=True),
+    dict(slug="led-video-wall-p1-8-indoor", name="LED Video Wall P1.8 Indoor", company="Synergy Global", category="LED Video Walls", tagline="Seamless 4K canvas · front serviceable", image="/images/products/led-video-wall.png", is_new=True),
+    dict(slug="dc-fast-charger-120kw", name="DC Fast Charger 120 kW", company="Synergy Power", category="EV Charging", tagline="Dual CCS2 · OCPP 1.6J · IP55", image="/images/products/dc-fast-charger.png", is_new=True),
+    dict(slug="lithium-battery-cabinet-15kwh", name="Lithium Battery Cabinet 15 kWh", company="Synergy Power", category="Battery & Energy Storage", tagline="LFP · 6000 cycles · rack mountable", image="/images/products/battery-cabinet.png", is_new=True),
+]
+
+SPEC_SHEETS = [
+    ("Synergy Global", 'Interactive Flat Panel 65/75/86" — Datasheet', 3.1),
+    ("Synergy Global", "LED Video Wall P1.8 — Technical specs", 2.2),
+    ("Synergy Global", "OPS PC i5 / i7 — Datasheet", 1.4),
+    ("Synergy Power", "DC Fast Charger 60/120 kW — Datasheet", 2.4),
+    ("Synergy Power", "Modular UPS 10–200 kVA — Brochure", 4.8),
+    ("Synergy Power", "Lithium Battery Cabinet — Datasheet", 1.9),
+]
+
+NEWS = [
+    dict(theme="navy", eyebrow="Built for what’s next", title="Powering your next big opportunity.", body="Discover partner-ready products, smarter tools and the support to help your business grow.", cta="Explore Products", cta_to="/app/products", image="/images/news/skyline.jpg"),
+    dict(theme="navy", eyebrow="Built for what’s next", title="Knowledge That Drives Progress", body="Discover insights and updates from across the global power and energy industry.", cta="Explore Blogs", cta_to="/app/blogs", image=None),
+    dict(theme="navy", eyebrow="Built for what’s next", title="Powering your next big opportunity.", body="Discover partner-ready products, smarter tools and the support to help your business grow.", cta="Explore Products", cta_to="/app/products", image=None),
+]
+
+BLOGS = [
+    dict(category="Industry insight", title="How interactive panels are reshaping smart classrooms", excerpt="What schools look for when they upgrade, and how to position the right bundle.", published=date(2026, 12, 8), read_minutes=4),
+    dict(category="EV & energy", title="Selling EV charging to housing societies", excerpt="A partner playbook: site survey, load sanction and after-sales.", published=date(2026, 12, 2), read_minutes=6),
+    dict(category="Partner story", title="How a Pune dealer doubled UPS revenue in a year", excerpt="Bundling batteries and AMC contracts with every installation.", published=date(2026, 11, 25), read_minutes=5),
+]
+
+NOTIFICATIONS = [
+    ("Your partner application is approved", "You can now place orders and download price lists."),
+    ("New spec sheets: EV Charging range", "Updated datasheets for 7.4 kW to 120 kW chargers."),
+    ("Diwali partner offer is live", "Extra 4% margin on interactive flat panels till 31 Dec."),
+]
+
+
+def _tiny_pdf(title: str) -> bytes:
+    """A minimal single-page PDF so the Download buttons work in development."""
+    safe = title.replace("\\", "").replace("(", "[").replace(")", "]").encode("latin-1", "replace").decode("latin-1")
+    stream = f"BT /F1 18 Tf 60 740 Td ({safe}) Tj ET\nBT /F1 11 Tf 60 710 Td (Placeholder datasheet - replace with the real PDF.) Tj ET"
+    objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{body}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+def seed(db: Session) -> None:
+    if db.scalar(select(Representative.id).limit(1)) is None:
+        reps = [Representative(**r) for r in REPRESENTATIVES]
+        db.add_all(reps)
+        db.flush()
+    rep = db.scalar(select(Representative).where(Representative.code == "MSM00516"))
+
+    if db.scalar(select(Product.id).limit(1)) is None:
+        db.add_all([Product(**p) for p in PRODUCTS])
+
+    if db.scalar(select(SpecSheet.id).limit(1)) is None:
+        (STORAGE / "specs").mkdir(parents=True, exist_ok=True)
+        for i, (company, title, size) in enumerate(SPEC_SHEETS):
+            name = f"spec-{i + 1}.pdf"
+            (STORAGE / "specs" / name).write_bytes(_tiny_pdf(title))
+            db.add(SpecSheet(company=company, title=title, size_mb=size, file_path=f"specs/{name}", sort_order=i))
+
+    if db.scalar(select(NewsItem.id).limit(1)) is None:
+        db.add_all([NewsItem(sort_order=i, **n) for i, n in enumerate(NEWS)])
+
+    if db.scalar(select(BlogPost.id).limit(1)) is None:
+        db.add_all([BlogPost(**b) for b in BLOGS])
+
+    if db.scalar(select(Notification.id).limit(1)) is None:
+        db.add_all([Notification(title=t, body=b) for t, b in NOTIFICATIONS])
+
+    if settings.seed_demo_password:
+        email = "gautam.k@makerspacemasters.com"
+        if db.scalar(select(User.id).where(User.email == email)) is None:
+            db.add(
+                User(
+                    email=email,
+                    password_hash=hash_password(settings.seed_demo_password),
+                    first_name="Gautam",
+                    last_name="Kumar",
+                    mobile="98110 22334",
+                    designation="Proprietor",
+                    company_name="Makerspace Masters",
+                    partner_type="Distributor",
+                    is_active=True,
+                    representative_id=rep.id if rep else None,
+                )
+            )
+    else:
+        print("SEED_DEMO_PASSWORD is empty - skipping the demo partner login.")
+    db.commit()
+
+
+if __name__ == "__main__":
+    with SessionLocal() as session:
+        seed(session)
+    print("Seed complete.")

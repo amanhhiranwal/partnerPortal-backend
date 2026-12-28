@@ -1,0 +1,12 @@
+# Import every model here so Alembic autogenerate can discover them.
+from app.db.base import Base  # noqa: F401
+from app.models.application import Application  # noqa: F401
+from app.models.catalog import (  # noqa: F401
+    BlogPost,
+    NewsItem,
+    Notification,
+    Product,
+    Representative,
+    SpecSheet,
+)
+from app.models.user import User  # noqa: F401

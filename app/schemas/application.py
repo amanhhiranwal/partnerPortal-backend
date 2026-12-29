@@ -193,6 +193,7 @@ class ApplicationIn(_Section):
     profile: ProfileIn
     references: ReferencesIn
     declaration: DeclarationIn
+    googleRegistrationToken: str | None = None
 
     def check_consistency(self) -> list[str]:
         errors: list[str] = []

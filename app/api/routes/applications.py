@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password
+from app.core.security import decode_google_registration_token, hash_password
 from app.db.session import get_db
 from app.models import Application, Representative, User
 from app.schemas.application import ApplicationIn, ApplicationOut
@@ -30,32 +30,61 @@ def submit_application(body: ApplicationIn, db: Session = Depends(get_db)):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "; ".join(problems))
 
     email = body.account.email.lower()
-    if db.scalar(select(User.id).where(User.email == email)) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists")
-
     rep_id = None
     if body.account.representativeId not in (None, ""):
         rep = db.get(Representative, int(body.account.representativeId))
         rep_id = rep.id if rep else None
 
-    user = User(
-        email=email,
-        password_hash=hash_password(body.account.password),
-        first_name=body.account.firstName,
-        last_name=body.account.lastName,
-        mobile=body.account.mobile,
-        designation=body.account.designation,
-        company_name=body.business.legalName,
-        partner_type=body.account.partnerType,
-        role="partner",
-        is_active=False,  # activated when Synergy approves the application
-        representative_id=rep_id,
-    )
-    db.add(user)
-    db.flush()
+    existing = db.scalar(select(User).where(User.email == email))
+    if existing is not None:
+        # Allow a brand-new Google-authenticated user who hasn't submitted yet to attach their registration.
+        token_data = (
+            decode_google_registration_token(body.googleRegistrationToken)
+            if body.googleRegistrationToken
+            else None
+        )
+        has_app = db.scalar(select(Application.id).where(Application.user_id == existing.id)) is not None
+        if (
+            token_data is None
+            or str(existing.id) != str(token_data.get("sub"))
+            or token_data.get("email") != email
+            or existing.auth_provider != "google"
+            or has_app
+        ):
+            raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists")
 
-    # Never persist passwords in the application payload.
+        existing.first_name = body.account.firstName
+        existing.last_name = body.account.lastName
+        existing.mobile = body.account.mobile
+        existing.designation = body.account.designation
+        existing.company_name = body.business.legalName
+        existing.partner_type = body.account.partnerType
+        existing.representative_id = rep_id
+        existing.password_hash = hash_password(body.account.password)
+        existing.is_active = False  # stays inactive until Synergy Admin approves
+        user = existing
+        db.flush()
+    else:
+        user = User(
+            email=email,
+            password_hash=hash_password(body.account.password),
+            first_name=body.account.firstName,
+            last_name=body.account.lastName,
+            mobile=body.account.mobile,
+            designation=body.account.designation,
+            company_name=body.business.legalName,
+            partner_type=body.account.partnerType,
+            role="partner",
+            auth_provider="local",
+            is_active=False,  # activated when Synergy approves the application
+            representative_id=rep_id,
+        )
+        db.add(user)
+        db.flush()
+
+    # Never persist passwords or tokens in the application payload.
     payload = body.model_dump()
+    payload.pop("googleRegistrationToken", None)
     payload["account"].pop("password", None)
     payload["account"].pop("confirmPassword", None)
 

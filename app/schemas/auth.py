@@ -22,3 +22,28 @@ class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserOut
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class MessageOut(BaseModel):
+    message: str
+
+
+class GoogleAuthRequest(BaseModel):
+    credential: str
+
+
+class GooglePendingOut(BaseModel):
+    status: str = "pending_approval"
+    message: str
+    user: UserOut
+
+
+class GoogleRegisterOut(BaseModel):
+    status: str = "needs_registration"
+    message: str
+    registration_token: str
+    user: UserOut

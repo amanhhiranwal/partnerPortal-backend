@@ -3,6 +3,7 @@ from app.db.base import Base  # noqa: F401
 from app.models.application import Application  # noqa: F401
 from app.models.catalog import (  # noqa: F401
     BlogPost,
+    HeroSlide,
     NewsItem,
     Notification,
     Product,

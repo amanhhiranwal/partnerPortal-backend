@@ -77,3 +77,17 @@ class Notification(Base):
     body: Mapped[str] = mapped_column(Text)
     read: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class HeroSlide(Base):
+    """Rotating banner slides shown on the public Start / Welcome page."""
+
+    __tablename__ = "hero_slides"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    headline: Mapped[str] = mapped_column(String(255))
+    subtitle: Mapped[str] = mapped_column(Text)
+    image_url: Mapped[str] = mapped_column(String(255))
+    variant: Mapped[str] = mapped_column(String(10), default="h2")  # h1 | h2
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)

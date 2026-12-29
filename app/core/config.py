@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     # Auth
     secret_key: str = "change-me-in-production"
     access_token_minutes: int = 60 * 12
+    google_client_id: str = ""
 
     # Local development seed data (python -m app.db.seed)
     seed_demo_password: str = ""

@@ -73,4 +73,9 @@ class DashboardOut(BaseModel):
     spec_sheets: list[SpecGroupOut]
 
 
+class NotificationListOut(BaseModel):
+    items: list[NotificationOut]
+    unread_count: int
+
+
 __all__ = ["date"]

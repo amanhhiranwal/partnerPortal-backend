@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.session import SessionLocal
-from app.models import BlogPost, NewsItem, Notification, Product, Representative, SpecSheet, User
+from app.models import BlogPost, HeroSlide, NewsItem, Notification, Product, Representative, SpecSheet, User
 
 STORAGE = Path(__file__).resolve().parents[2] / "storage"
 
@@ -40,10 +40,42 @@ SPEC_SHEETS = [
     ("Synergy Power", "Lithium Battery Cabinet — Datasheet", 1.9),
 ]
 
+HERO_SLIDES = [
+    dict(
+        variant="h1",
+        headline="Welcome to the Synergy Global Partner Portal",
+        subtitle="Connecting partners. Creating opportunities.",
+        image_url="/images/hero/slide-1-energy-skyline.jpg",
+    ),
+    dict(
+        variant="h2",
+        headline="Innovation That Moves Business Forward.",
+        subtitle="Explore next-generation energy and technology solutions designed to create impact, drive efficiency and unlock new possibilities.",
+        image_url="/images/hero/slide-2-ev-station.jpg",
+    ),
+    dict(
+        variant="h2",
+        headline="Stronger Together. Growing Together.",
+        subtitle="Build meaningful connections, strengthen partnerships and achieve more through a shared vision for success.",
+        image_url="/images/hero/slide-3-partnership.jpg",
+    ),
+    dict(
+        variant="h2",
+        headline="Turning Opportunities Into Growth.",
+        subtitle="Discover new business opportunities, access innovative solutions and expand your reach with the Synergy partner ecosystem.",
+        image_url="/images/hero/slide-4-industrial-energy.jpg",
+    ),
+    dict(
+        variant="h2",
+        headline="Everything You Need. All in One Place.",
+        subtitle="Access essential resources, product insights, marketing materials and dedicated support to make your partnership more rewarding.",
+        image_url="/images/hero/slide-5-control-room.jpg",
+    ),
+]
+
 NEWS = [
-    dict(theme="navy", eyebrow="Built for what’s next", title="Powering your next big opportunity.", body="Discover partner-ready products, smarter tools and the support to help your business grow.", cta="Explore Products", cta_to="/app/products", image="/images/news/skyline.jpg"),
-    dict(theme="navy", eyebrow="Built for what’s next", title="Knowledge That Drives Progress", body="Discover insights and updates from across the global power and energy industry.", cta="Explore Blogs", cta_to="/app/blogs", image=None),
-    dict(theme="navy", eyebrow="Built for what’s next", title="Powering your next big opportunity.", body="Discover partner-ready products, smarter tools and the support to help your business grow.", cta="Explore Products", cta_to="/app/products", image=None),
+    dict(theme="dark", eyebrow="Built for what’s next", title="Powering your next big opportunity.", body="Discover partner-ready products, smarter tools and the support to help your business grow.", cta="Explore Products", cta_to="/app/products", image="/images/news/skyline.png"),
+    dict(theme="light", eyebrow="Built for what’s next", title="Knowledge That Drives Progress", body="Discover insights and updates from across the global power and energy industry.", cta="Explore Blogs", cta_to="/app/blogs", image="/images/news/knowledge-progress.png"),
 ]
 
 BLOGS = [
@@ -97,8 +129,13 @@ def seed(db: Session) -> None:
         (STORAGE / "specs").mkdir(parents=True, exist_ok=True)
         for i, (company, title, size) in enumerate(SPEC_SHEETS):
             name = f"spec-{i + 1}.pdf"
-            (STORAGE / "specs" / name).write_bytes(_tiny_pdf(title))
+            target = STORAGE / "specs" / name
+            if not target.exists():
+                target.write_bytes(_tiny_pdf(title))
             db.add(SpecSheet(company=company, title=title, size_mb=size, file_path=f"specs/{name}", sort_order=i))
+
+    if db.scalar(select(HeroSlide.id).limit(1)) is None:
+        db.add_all([HeroSlide(sort_order=i, is_active=True, **s) for i, s in enumerate(HERO_SLIDES)])
 
     if db.scalar(select(NewsItem.id).limit(1)) is None:
         db.add_all([NewsItem(sort_order=i, **n) for i, n in enumerate(NEWS)])

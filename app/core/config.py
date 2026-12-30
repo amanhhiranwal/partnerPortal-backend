@@ -20,7 +20,17 @@ class Settings(BaseSettings):
     # Auth
     secret_key: str = "change-me-in-production"
     access_token_minutes: int = 60 * 12
+    reset_token_minutes: int = 30
     google_client_id: str = ""
+    frontend_url: str = "http://localhost:5173"
+
+    # Email / SMTP (optional — when SMTP_HOST is empty, reset links are logged to the terminal)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+    email_from: str = "noreply@synergyglobal.local"
 
     # Local development seed data (python -m app.db.seed)
     seed_demo_password: str = ""

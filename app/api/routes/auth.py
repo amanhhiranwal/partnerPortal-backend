@@ -1,22 +1,27 @@
+import logging
 import secrets
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import settings
+from app.core.email import send_password_reset_email
 from app.core.security import (
     create_access_token,
     create_google_registration_token,
+    generate_reset_token,
     hash_password,
+    hash_reset_token,
     verify_password,
 )
 from app.db.session import get_db
-from app.models import Application, User
+from app.models import Application, PasswordResetToken, User
 from app.schemas.auth import (
     ForgotPasswordRequest,
     GoogleAuthRequest,
@@ -24,9 +29,12 @@ from app.schemas.auth import (
     GoogleRegisterOut,
     LoginRequest,
     MessageOut,
+    ResetPasswordRequest,
     TokenOut,
     UserOut,
 )
+
+logger = logging.getLogger("uvicorn.error")
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -133,9 +141,74 @@ def me(user: User = Depends(get_current_user)):
 
 @router.post("/forgot-password", response_model=MessageOut)
 def forgot_password(body: ForgotPasswordRequest, db: Session = Depends(get_db)):
-    # Always return a generic message to avoid leaking whether an email exists.
-    # Wire SMTP / email provider here to send real reset links in production.
-    _ = db.scalar(select(User.id).where(User.email == body.email.lower()))
-    return MessageOut(
+    generic = MessageOut(
         message="If an account exists for that email, we have sent password reset instructions."
     )
+    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    if user is None:
+        return generic
+
+    now = datetime.now(UTC)
+    # Invalidate any older unused reset tokens for this user.
+    db.execute(
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+
+    raw_token, token_hash = generate_reset_token()
+    expires_at = now + timedelta(minutes=settings.reset_token_minutes)
+    db.add(
+        PasswordResetToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=expires_at,
+        )
+    )
+    db.commit()
+
+    reset_url = f"{settings.frontend_url.rstrip('/')}/reset-password?token={raw_token}"
+    try:
+        send_password_reset_email(user.email, reset_url, settings.reset_token_minutes)
+    except Exception as exc:
+        logger.warning("Failed to send password reset email to %s: %s", user.email, exc)
+
+    return generic
+
+
+@router.post("/reset-password", response_model=MessageOut)
+def reset_password(body: ResetPasswordRequest, db: Session = Depends(get_db)):
+    if body.new_password != body.confirm_password:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Passwords do not match")
+
+    token_hash = hash_reset_token(body.token.strip())
+    record = db.scalar(
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+    )
+    now = datetime.now(UTC)
+    expires_at = record.expires_at if record else None
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+
+    if record is None or record.used_at is not None or expires_at is None or expires_at <= now:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired password reset link")
+
+    user = db.get(User, record.user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired password reset link")
+
+    user.password_hash = hash_password(body.new_password)
+    # Mark this token (and any other unused tokens for the user) as used.
+    db.execute(
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    db.commit()
+    return MessageOut(message="Your password has been reset successfully.")

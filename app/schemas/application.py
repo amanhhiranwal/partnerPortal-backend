@@ -5,10 +5,28 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 GSTIN = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$", re.I)
 PAN = re.compile(r"^[A-Z]{5}\d{4}[A-Z]$", re.I)
 IFSC = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$", re.I)
+DIAL_CODE = re.compile(r"^\+\d{1,4}$")
 
 
 def _digits(value: str) -> str:
     return re.sub(r"\D", "", value or "")
+
+
+def _validate_dial_code(value: str) -> str:
+    code = (value or "+91").strip()
+    if not DIAL_CODE.match(code):
+        raise ValueError("Invalid country dial code")
+    return code
+
+
+def _validate_mobile_for_code(mobile: str, dial_code: str) -> str:
+    d = _digits(mobile)
+    if dial_code == "+91":
+        if len(d) != 10:
+            raise ValueError("Mobile number must have 10 digits")
+    elif not (7 <= len(d) <= 15):
+        raise ValueError("Mobile number must have 7 to 15 digits")
+    return mobile
 
 
 class _Section(BaseModel):
@@ -26,16 +44,20 @@ class AccountIn(_Section):
     firstName: str = Field(min_length=1)
     lastName: str = Field(min_length=1)
     email: EmailStr
+    countryCode: str = "+91"
     mobile: str
     password: str = Field(min_length=8, max_length=128)
     confirmPassword: str
 
+    @field_validator("countryCode")
+    @classmethod
+    def _country_code(cls, v: str) -> str:
+        return _validate_dial_code(v)
+
     @field_validator("mobile")
     @classmethod
-    def _mobile(cls, v: str) -> str:
-        if len(_digits(v)) != 10:
-            raise ValueError("Mobile number must have 10 digits")
-        return v
+    def _mobile(cls, v: str, info) -> str:
+        return _validate_mobile_for_code(v, info.data.get("countryCode", "+91"))
 
 
 class BusinessIn(_Section):
@@ -54,12 +76,19 @@ class BusinessIn(_Section):
     godownAddress: str = ""
     premises: str = ""
     rentAgreement: str = ""
+    officePhoneCode: str = "+91"
     officePhone: str
     officeEmail: EmailStr
     website: str = ""
     contactPerson: str
     contactDesignation: str
+    contactMobileCode: str = "+91"
     contactMobile: str
+
+    @field_validator("officePhoneCode", "contactMobileCode")
+    @classmethod
+    def _biz_codes(cls, v: str) -> str:
+        return _validate_dial_code(v)
 
     @field_validator("gstin")
     @classmethod
@@ -88,8 +117,14 @@ class PersonIn(_Section):
     designation: str
     pan: str
     aadhaar: str
+    mobileCode: str = "+91"
     mobile: str
     email: EmailStr
+
+    @field_validator("mobileCode")
+    @classmethod
+    def _person_code(cls, v: str) -> str:
+        return _validate_dial_code(v)
     address: str
     panCard: str = ""
     aadhaarCard: str = ""

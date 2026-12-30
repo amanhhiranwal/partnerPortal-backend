@@ -1,3 +1,4 @@
+import re
 import secrets
 from datetime import UTC, datetime
 
@@ -30,6 +31,8 @@ def submit_application(body: ApplicationIn, db: Session = Depends(get_db)):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "; ".join(problems))
 
     email = body.account.email.lower()
+    mobile_digits = re.sub(r"\D", "", body.account.mobile or "")
+    formatted_mobile = f"{body.account.countryCode} {mobile_digits}".strip()[:20]
     rep_id = None
     if body.account.representativeId not in (None, ""):
         rep = db.get(Representative, int(body.account.representativeId))
@@ -55,7 +58,7 @@ def submit_application(body: ApplicationIn, db: Session = Depends(get_db)):
 
         existing.first_name = body.account.firstName
         existing.last_name = body.account.lastName
-        existing.mobile = body.account.mobile
+        existing.mobile = formatted_mobile
         existing.designation = body.account.designation
         existing.company_name = body.business.legalName
         existing.partner_type = body.account.partnerType
@@ -70,7 +73,7 @@ def submit_application(body: ApplicationIn, db: Session = Depends(get_db)):
             password_hash=hash_password(body.account.password),
             first_name=body.account.firstName,
             last_name=body.account.lastName,
-            mobile=body.account.mobile,
+            mobile=formatted_mobile,
             designation=body.account.designation,
             company_name=body.business.legalName,
             partner_type=body.account.partnerType,

@@ -1,3 +1,5 @@
+import hashlib
+import secrets
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -53,3 +55,13 @@ def decode_google_registration_token(token: str) -> dict | None:
     if payload.get("purpose") != "google_register":
         return None
     return payload
+
+
+def generate_reset_token() -> tuple[str, str]:
+    """Return (raw_token, sha256_hex_hash) for single-use password reset links."""
+    raw = secrets.token_urlsafe(32)
+    return raw, hash_reset_token(raw)
+
+
+def hash_reset_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()

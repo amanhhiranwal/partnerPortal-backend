@@ -2,10 +2,63 @@ import re
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-GSTIN = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$", re.I)
-PAN = re.compile(r"^[A-Z]{5}\d{4}[A-Z]$", re.I)
+GSTIN = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
+PAN = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
 IFSC = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$", re.I)
 DIAL_CODE = re.compile(r"^\+\d{1,4}$")
+
+_GST_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_VALID_GST_STATE_CODES = {f"{i:02d}" for i in range(1, 39)} | {"97", "99"}
+_VALID_PAN_ENTITY_CODES = set("ABCFGHLJPT")
+
+
+def _clean_tax_id(value: str) -> str:
+    return re.sub(r"\s+", "", value or "").upper()
+
+
+def _validate_pan(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError("PAN is required")
+    pan = _clean_tax_id(value)
+    if not pan:
+        raise ValueError("PAN is required")
+    if len(pan) != 10:
+        raise ValueError("PAN must be exactly 10 characters")
+    if not PAN.fullmatch(pan):
+        raise ValueError("Invalid PAN format. Expected 5 letters, 4 digits and 1 letter.")
+    if pan[3] not in _VALID_PAN_ENTITY_CODES:
+        raise ValueError("Invalid PAN entity code (4th character must be one of A, B, C, F, G, H, J, L, P, T)")
+    return pan
+
+
+def _gstin_checksum_char(gstin14: str) -> str:
+    factor = 1
+    total = 0
+    for ch in gstin14:
+        code = _GST_CHARS.index(ch) * factor
+        factor = 2 if factor == 1 else 1
+        total += (code // 36) + (code % 36)
+    return _GST_CHARS[(36 - (total % 36)) % 36]
+
+
+def _validate_gstin(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError("GSTIN must be a valid string")
+    gstin = _clean_tax_id(value)
+    if not gstin:
+        raise ValueError("GSTIN is required")
+    if len(gstin) != 15:
+        raise ValueError("GSTIN must be exactly 15 characters")
+    if not GSTIN.fullmatch(gstin):
+        raise ValueError("Invalid GSTIN format")
+    if gstin[:2] not in _VALID_GST_STATE_CODES:
+        raise ValueError("Invalid GSTIN state code")
+    if gstin[5] not in _VALID_PAN_ENTITY_CODES:
+        raise ValueError("Invalid entity code in GSTIN")
+    expected = _gstin_checksum_char(gstin[:14])
+    if gstin[14] != expected:
+        raise ValueError("Invalid GSTIN check digit")
+    return gstin
 
 
 def _digits(value: str) -> str:
@@ -90,19 +143,28 @@ class BusinessIn(_Section):
     def _biz_codes(cls, v: str) -> str:
         return _validate_dial_code(v)
 
-    @field_validator("gstin")
+    @field_validator("gstin", mode="before")
     @classmethod
     def _gstin(cls, v: str) -> str:
-        if not GSTIN.match(v):
-            raise ValueError("Invalid GSTIN")
-        return v.upper()
+        return _validate_gstin(v)
 
-    @field_validator("pan")
+    @field_validator("pan", mode="before")
     @classmethod
     def _pan(cls, v: str) -> str:
-        if not PAN.match(v):
-            raise ValueError("Invalid PAN")
-        return v.upper()
+        return _validate_pan(v)
+
+    @field_validator("officePhone")
+    @classmethod
+    def _office_phone(cls, v: str) -> str:
+        d = _digits(v)
+        if not (6 <= len(d) <= 15):
+            raise ValueError("Office phone number must have 6 to 15 digits")
+        return v
+
+    @field_validator("contactMobile")
+    @classmethod
+    def _contact_mobile(cls, v: str, info) -> str:
+        return _validate_mobile_for_code(v, info.data.get("contactMobileCode", "+91"))
 
     @field_validator("pin")
     @classmethod
@@ -120,23 +182,26 @@ class PersonIn(_Section):
     mobileCode: str = "+91"
     mobile: str
     email: EmailStr
-
-    @field_validator("mobileCode")
-    @classmethod
-    def _person_code(cls, v: str) -> str:
-        return _validate_dial_code(v)
     address: str
     panCard: str = ""
     aadhaarCard: str = ""
     photo: str = ""
     signature: str = ""
 
-    @field_validator("pan")
+    @field_validator("mobileCode")
+    @classmethod
+    def _person_code(cls, v: str) -> str:
+        return _validate_dial_code(v)
+
+    @field_validator("mobile")
+    @classmethod
+    def _person_mobile(cls, v: str, info) -> str:
+        return _validate_mobile_for_code(v, info.data.get("mobileCode", "+91"))
+
+    @field_validator("pan", mode="before")
     @classmethod
     def _pan(cls, v: str) -> str:
-        if not PAN.match(v):
-            raise ValueError("Invalid PAN")
-        return v.upper()
+        return _validate_pan(v)
 
     @field_validator("aadhaar")
     @classmethod
@@ -162,12 +227,13 @@ class BankIn(_Section):
     chequeAccount: str
     chequeScan: str = ""
 
-    @field_validator("ifsc")
+    @field_validator("ifsc", mode="before")
     @classmethod
     def _ifsc(cls, v: str) -> str:
-        if not IFSC.match(v):
+        code = _clean_tax_id(v) if isinstance(v, str) else ""
+        if not IFSC.match(code):
             raise ValueError("Invalid IFSC")
-        return v.upper()
+        return code
 
     @field_validator("accountNumber")
     @classmethod
@@ -238,6 +304,8 @@ class ApplicationIn(_Section):
             errors.append("Account numbers do not match")
         if not self.declaration.accepted:
             errors.append("The declaration must be accepted")
+        if self.business.gstin[2:12] != self.business.pan:
+            errors.append("Firm PAN does not match the PAN embedded in GSTIN")
         return errors
 
 

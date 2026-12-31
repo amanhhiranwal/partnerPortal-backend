@@ -1,5 +1,3 @@
-from datetime import date
-
 from pydantic import BaseModel, ConfigDict
 
 
@@ -28,6 +26,7 @@ class NewsOut(_ORM):
 class ProductOut(_ORM):
     id: int
     slug: str
+    sku: str = ""
     name: str
     company: str
     category: str
@@ -76,6 +75,3 @@ class DashboardOut(BaseModel):
 class NotificationListOut(BaseModel):
     items: list[NotificationOut]
     unread_count: int
-
-
-__all__ = ["date"]

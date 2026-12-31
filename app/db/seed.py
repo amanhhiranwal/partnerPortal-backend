@@ -25,10 +25,15 @@ REPRESENTATIVES = [
 ]
 
 PRODUCTS = [
-    dict(slug="interactive-flat-panel-86-4k", name='Interactive Flat Panel 86" 4K', company="Synergy Global", category="Interactive Flat Panels", tagline="Android 13 · 20-point touch · OPS slot", image="/images/products/interactive-flat-panel.png", is_new=True),
-    dict(slug="led-video-wall-p1-8-indoor", name="LED Video Wall P1.8 Indoor", company="Synergy Global", category="LED Video Walls", tagline="Seamless 4K canvas · front serviceable", image="/images/products/led-video-wall.png", is_new=True),
-    dict(slug="dc-fast-charger-120kw", name="DC Fast Charger 120 kW", company="Synergy Power", category="EV Charging", tagline="Dual CCS2 · OCPP 1.6J · IP55", image="/images/products/dc-fast-charger.png", is_new=True),
-    dict(slug="lithium-battery-cabinet-15kwh", name="Lithium Battery Cabinet 15 kWh", company="Synergy Power", category="Battery & Energy Storage", tagline="LFP · 6000 cycles · rack mountable", image="/images/products/battery-cabinet.png", is_new=True),
+    dict(slug="interactive-flat-panel-86-4k", sku="SG-IFP-86", name='Interactive Flat Panel 86" 4K', company="Synergy Global", category="Interactive Flat Panels", tagline="Android 13 · 20-point touch · OPS slot", image="/images/products/interactive-flat-panel.png", is_new=True),
+    dict(slug="led-video-wall-p1-8-indoor", sku="SG-LED-P18", name="LED Video Wall P1.8 Indoor", company="Synergy Global", category="LED Video Walls", tagline="Seamless 4K canvas · front serviceable", image="/images/products/led-video-wall.png", is_new=True),
+    dict(slug="dc-fast-charger-120kw", sku="SP-DCF-120", name="DC Fast Charger 120 kW", company="Synergy Power", category="EV Charging", tagline="Dual CCS2 · OCPP 1.6J · IP55", image="/images/products/dc-fast-charger.png", is_new=True),
+    dict(slug="lithium-battery-cabinet-15kwh", sku="SP-LBC-015", name="Lithium Battery Cabinet 15 kWh", company="Synergy Power", category="Battery & Storage", tagline="LFP · 6000 cycles · rack mountable", image="/images/products/battery-cabinet.png", is_new=True),
+    dict(slug="modular-ups-10-200-kva", sku="SP-UPS-200", name="Modular UPS 10–200 kVA", company="Synergy Power", category="UPS & Backup Power", tagline="Online double conversion · N+1 redundancy", image="/images/products/modular-ups-200kva.png", is_new=False),
+    dict(slug="ac-wallbox-charger-7-4-kw", sku="SP-ACW-074", name="AC Wallbox Charger 7.4 kW", company="Synergy Power", category="EV Charging", tagline="Type 2 · app control · IP54", image="/images/products/ac-wallbox-7kw.png", is_new=False),
+    dict(slug="online-tower-ups-6-20-kva", sku="SP-TUP-020", name="Online Tower UPS 6–20 kVA", company="Synergy Power", category="UPS & Backup Power", tagline="Pure sine wave · 3-phase input", image="/images/products/online-tower-ups-20kva.png", is_new=False),
+    dict(slug="rack-battery-module-10-kwh", sku="SP-RBM-010", name="Rack Battery Module 10 kWh", company="Synergy Power", category="Battery & Storage", tagline='48 V LFP · 19" rack · stackable', image="/images/products/rack-battery-module-10kwh.png", is_new=False),
+    dict(slug="solar-string-inverter-50-kw", sku="SP-SIV-050", name="Solar String Inverter 50 kW", company="Synergy Power", category="Solar & Renewables", tagline="4 MPPT · IP66 · 98.6% efficiency", image="/images/products/solar-string-inverter-50kw.png", is_new=False),
 ]
 
 SPEC_SHEETS = [
@@ -122,8 +127,18 @@ def seed(db: Session) -> None:
         db.flush()
     rep = db.scalar(select(Representative).where(Representative.code == "MSM00516"))
 
-    if db.scalar(select(Product.id).limit(1)) is None:
-        db.add_all([Product(**p) for p in PRODUCTS])
+    for p in PRODUCTS:
+        existing_product = db.scalar(select(Product).where(Product.slug == p["slug"]))
+        if existing_product is None:
+            db.add(Product(**p))
+        else:
+            existing_product.sku = p["sku"]
+            existing_product.name = p["name"]
+            existing_product.company = p["company"]
+            existing_product.category = p["category"]
+            existing_product.tagline = p["tagline"]
+            existing_product.image = p["image"]
+            existing_product.is_new = p["is_new"]
 
     if db.scalar(select(SpecSheet.id).limit(1)) is None:
         (STORAGE / "specs").mkdir(parents=True, exist_ok=True)

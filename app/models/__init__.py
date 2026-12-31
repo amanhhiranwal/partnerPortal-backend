@@ -10,4 +10,5 @@ from app.models.catalog import (  # noqa: F401
     Representative,
     SpecSheet,
 )
+from app.models.order import Order, OrderItem  # noqa: F401
 from app.models.user import PasswordResetToken, User  # noqa: F401

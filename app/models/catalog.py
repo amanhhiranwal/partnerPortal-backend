@@ -23,6 +23,7 @@ class Product(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     slug: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    sku: Mapped[str] = mapped_column(String(40), default="", index=True)
     name: Mapped[str] = mapped_column(String(200))
     company: Mapped[str] = mapped_column(String(50), index=True)  # Synergy Global | Synergy Power
     category: Mapped[str] = mapped_column(String(100))

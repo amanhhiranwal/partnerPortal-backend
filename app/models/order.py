@@ -4,6 +4,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.models.types import JSONType
 
 
 class Order(Base):
@@ -37,5 +38,8 @@ class OrderItem(Base):
     sku: Mapped[str] = mapped_column(String(40), default="")
     product_name: Mapped[str] = mapped_column(String(200))
     quantity: Mapped[int] = mapped_column(Integer)
+    configuration: Mapped[str] = mapped_column(String(120), default="")
+    warranty: Mapped[str] = mapped_column(String(40), default="")
+    addons: Mapped[list] = mapped_column(JSONType, default=list)
 
     order: Mapped[Order] = relationship(back_populates="items")

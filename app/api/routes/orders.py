@@ -1,6 +1,7 @@
+from datetime import UTC, datetime, timedelta
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -44,13 +45,20 @@ def get_assigned_avp(user: User = Depends(get_current_user), db: Session = Depen
 
 
 @router.get("", response_model=list[OrderOut])
-def list_orders(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    orders = db.scalars(
+def list_orders(
+    days: int | None = Query(default=90, ge=1, le=3650),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    stmt = (
         select(Order)
         .options(selectinload(Order.items))
         .where(Order.user_id == user.id)
-        .order_by(Order.id.desc())
-    ).all()
+    )
+    if days is not None:
+        cutoff = datetime.now(UTC) - timedelta(days=days)
+        stmt = stmt.where(Order.created_at >= cutoff)
+    orders = db.scalars(stmt.order_by(Order.id.desc())).all()
     rep_ids = {o.representative_id for o in orders if o.representative_id}
     reps = {r.id: r for r in db.scalars(select(Representative).where(Representative.id.in_(rep_ids))).all()} if rep_ids else {}
     return [_to_order_out(o, reps.get(o.representative_id)) for o in orders]
@@ -58,14 +66,19 @@ def list_orders(user: User = Depends(get_current_user), db: Session = Depends(ge
 
 @router.post("", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
 def create_order(body: OrderCreateIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    # Merge duplicate slugs cleanly in case the client submits the same product twice.
-    merged: dict[str, int] = {}
+    # Merge identical product + configuration + warranty + addons lines cleanly.
+    merged: dict[tuple[str, str, str, tuple[str, ...]], int] = {}
     for entry in body.items:
-        merged[entry.slug] = merged.get(entry.slug, 0) + entry.quantity
+        config = entry.configuration.strip()
+        warranty = entry.warranty.strip()
+        addons = tuple(sorted({a.strip() for a in entry.addons if a and a.strip()}))
+        key = (entry.slug, config, warranty, addons)
+        merged[key] = merged.get(key, 0) + entry.quantity
 
-    products = db.scalars(select(Product).where(Product.slug.in_(list(merged.keys())))).all()
+    slugs = list({k[0] for k in merged})
+    products = db.scalars(select(Product).where(Product.slug.in_(slugs))).all()
     by_slug = {p.slug: p for p in products}
-    missing = [slug for slug in merged if slug not in by_slug]
+    missing = [slug for slug in slugs if slug not in by_slug]
     if missing:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
@@ -79,8 +92,11 @@ def create_order(body: OrderCreateIn, user: User = Depends(get_current_user), db
             sku=by_slug[slug].sku,
             product_name=by_slug[slug].name,
             quantity=qty,
+            configuration=config,
+            warranty=warranty,
+            addons=list(addons),
         )
-        for slug, qty in merged.items()
+        for (slug, config, warranty, addons), qty in merged.items()
     ]
     order = Order(
         order_no=_new_order_no(db),
